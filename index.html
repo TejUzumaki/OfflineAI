@@ -6,6 +6,8 @@
   <meta name="theme-color" content="#0c0c0c">
   <meta name="description" content="O5 — private, local AI running directly on your device.">
   <title>O5 — Offline AI</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icon-192.png">
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
@@ -21,7 +23,7 @@
       </a>
 
       <button class="new-chat-button" id="newChatButton">
-        <span>＋</span> New conversation
+        <span><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span> New conversation
       </button>
 
       <div class="section-label">YOUR CONVERSATIONS</div>
@@ -37,39 +39,37 @@
             Install a model to begin.
           </div>
           <button class="text-button" id="openSettingsButton">
-            ◈ Model &amp; engine
+            <svg class="i" viewBox="0 0 24 24"><path d="M7 7h10v10H7zM9 3v4M15 3v4M9 17v4M15 17v4M3 9h4M3 15h4M17 9h4M17 15h4"/></svg> Model &amp; engine
           </button>
         </div>
 
         <button class="text-button export-button" id="exportButton">
-          ⇩ Export conversations
+          <svg class="i" viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg> Export conversations
         </button>
+        <button class="text-button export-button" id="importButton">Import conversations</button>
+        <input type="file" id="importFile" accept=".json,application/json" hidden>
       </div>
     </aside>
 
     <main class="main-panel">
       <header class="topbar">
         <button class="icon-button mobile-menu" id="menuButton" aria-label="Toggle menu">
-          ☰
+          <svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
         </button>
-        <div class="topbar-brand">
-          <span class="topbar-mark">O5</span>
-          <span>OFF-AI</span>
-          <span class="local-badge">LOCAL AI</span>
-        </div>
+        <div class="topbar-brand"><div class="core small"></div><span>OFF-AI</span></div>
         <div class="topbar-actions">
           <button class="icon-button" id="topModelButton" title="Model settings">
-            ◈
+            <svg class="i" viewBox="0 0 24 24"><path d="M7 7h10v10H7zM9 3v4M15 3v4M9 17v4M15 17v4M3 9h4M3 15h4M17 9h4M17 15h4"/></svg>
           </button>
           <button class="icon-button" id="clearChatButton" title="New conversation">
-            ↺
+            <svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
           </button>
         </div>
       </header>
 
       <section class="chat-area" id="chatArea">
         <div class="welcome-screen" id="welcomeScreen">
-          <div class="welcome-symbol">O5</div>
+          <div class="core" aria-hidden="true"></div>
           <div class="eyebrow">YOUR DEVICE. YOUR RULES.</div>
           <h1>Your AI.<br><span>Your world.</span></h1>
           <p class="welcome-description">
@@ -79,22 +79,22 @@
 
           <div class="suggestion-grid">
             <button class="suggestion-card" data-prompt="Explain how local AI works and why it protects privacy.">
-              <span class="suggestion-icon">◈</span>
+              <span class="suggestion-icon"><svg class="i" viewBox="0 0 24 24"><path d="M7 7h10v10H7zM9 3v4M15 3v4M9 17v4M15 17v4M3 9h4M3 15h4M17 9h4M17 15h4"/></svg></span>
               <strong>Understand local AI</strong>
               <small>Explore private, on-device intelligence.</small>
             </button>
             <button class="suggestion-card" data-prompt="Help me write and debug a JavaScript function.">
-              <span class="suggestion-icon">&lt;/&gt;</span>
+              <span class="suggestion-icon"><svg class="i" viewBox="0 0 24 24"><path d="M9 7l-5 5 5 5M15 7l5 5-5 5"/></svg></span>
               <strong>Write some code</strong>
               <small>Build, debug, and understand code.</small>
             </button>
             <button class="suggestion-card" data-prompt="Give me five practical ways to use an offline AI assistant.">
-              <span class="suggestion-icon">✳</span>
+              <span class="suggestion-icon"><svg class="i" viewBox="0 0 24 24"><path d="M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z"/></svg></span>
               <strong>Explore possibilities</strong>
               <small>Discover useful AI workflows.</small>
             </button>
             <button class="suggestion-card" data-prompt="Help me plan a small application, including its architecture and features.">
-              <span class="suggestion-icon">⌘</span>
+              <span class="suggestion-icon"><svg class="i" viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg></span>
               <strong>Build an application</strong>
               <small>Turn an idea into a development plan.</small>
             </button>
@@ -122,7 +122,7 @@
               <span id="composerStatus">Checking local engine...</span>
             </div>
             <button class="send-button" id="sendButton" aria-label="Send message">
-              ↑
+              <svg class="i" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
             </button>
           </div>
         </div>
@@ -135,9 +135,9 @@
 
   <div class="modal-backdrop" id="modelModal" hidden>
     <section class="model-modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
-      <button class="modal-close icon-button" id="closeModalButton" aria-label="Close">×</button>
+      <button class="modal-close icon-button" id="closeModalButton" aria-label="Close"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
 
-      <div class="modal-symbol">◈</div>
+      <div class="modal-symbol"><svg class="i" viewBox="0 0 24 24"><path d="M7 7h10v10H7zM9 3v4M15 3v4M9 17v4M15 17v4M3 9h4M3 15h4M17 9h4M17 15h4"/></svg></div>
       <div class="eyebrow">LOCAL MODEL SETUP</div>
       <h2 id="modalTitle">Give O5 its intelligence.</h2>
       <p class="modal-description" id="modalDescription">
@@ -152,7 +152,7 @@
         </div>
         <div class="requirement-row">
           <span>Model</span>
-          <strong id="selectedModelName">SmolLM2 135M Instruct</strong>
+          <select id="modelSelect" aria-label="Model"></select>
         </div>
         <div class="requirement-row">
           <span>Storage</span>
@@ -189,6 +189,7 @@
         </button>
       </div>
 
+      <button class="text-button" id="removeButton">Delete this downloaded model</button>
       <p class="modal-footnote">
         Keep this page open during installation. Your browser may remove cached
         data if device storage is under pressure.
