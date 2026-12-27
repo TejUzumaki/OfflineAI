@@ -1,3 +1,28 @@
+const SEND = '<svg class="i" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg>', STOP = '<svg class="i" viewBox="0 0 24 24"><path d="M7 7h10v10H7z"/></svg>';
+const esc = s => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const inline = s => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+
+// Safe: all model text is escaped before any tag is added.
+function markdown(source) {
+  return source.split("```").map((part, i) => {
+    if (i % 2) return `<div class="code"><button data-act="copy">Copy</button><pre><code>${esc(part.replace(/^[^\n]*\n/, ""))}</code></pre></div>`;
+    let out = "", list = "";
+    for (const line of part.split("\n")) {
+      const item = line.match(/^\s*(?:[-*]|(\d+)\.)\s+(.*)/);
+      const tag = item ? (item[1] ? "ol" : "ul") : "";
+      if (tag !== list) {
+        out += (list ? `</${list}>` : "") + (tag ? `<${tag}>` : "");
+        list = tag;
+      }
+      const head = line.match(/^#{1,6}\s+(.*)/);
+      if (item) out += `<li${item[1] ? ` value="${item[1]}"` : ""}>${inline(item[2])}</li>`;
+      else if (head) out += `<h3>${inline(head[1])}</h3>`;
+      else if (line.trim()) out += `<p>${inline(line)}</p>`;
+    }
+    return out + (list ? `</${list}>` : "");
+  }).join("");
+}
+
 export class UI {
   constructor() {
     this.$ = id => document.getElementById(id);
@@ -42,6 +67,8 @@ export class UI {
 
   setProgress({ progress = 0, text = "", detail = "", state = "idle" }) {
     const rounded = Math.round(progress);
+    document.body.dataset.state = state;
+    document.body.style.setProperty("--load", rounded / 100);
 
     this.elements.progressFill.style.width = `${rounded}%`;
     this.elements.progressPercent.textContent = `${rounded}%`;
@@ -133,7 +160,7 @@ export class UI {
 
       const remove = document.createElement("button");
       remove.className = "icon-button";
-      remove.textContent = "×";
+      remove.innerHTML = '<svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>';
       remove.title = "Delete conversation";
       remove.style.width = "29px";
       remove.style.height = "29px";
@@ -150,6 +177,8 @@ export class UI {
 
   renderMessages(messages) {
     const target = this.elements.messages;
+    const stick = this.nearBottom() || this.firstId !== messages[0]?.id;
+    this.firstId = messages[0]?.id;
     target.replaceChildren();
 
     this.elements.welcomeScreen.hidden = messages.length > 0;
@@ -158,8 +187,14 @@ export class UI {
     for (const message of messages) {
       target.append(this.createMessageElement(message));
     }
-
-    this.scrollToBottom();
+    if (messages.at(-1)?.role === "assistant") {
+      const again = document.createElement("button");
+      again.className = "regen";
+      again.dataset.act = "regen";
+      again.textContent = "Regenerate";
+      target.append(again);
+    }
+    if (stick) this.scrollToBottom();
   }
 
   createMessageElement(message) {
@@ -189,50 +224,32 @@ export class UI {
   }
 
   renderText(container, value) {
-    container.replaceChildren();
-
-    // Safe rendering: model output is always treated as text, never HTML.
-    const source = String(value || "");
-    const parts = source.split(/(```[\s\S]*?```)/g);
-
-    for (const part of parts) {
-      if (part.startsWith("```") && part.endsWith("```")) {
-        const match = part.match(/^```([^\n]*)\n?([\s\S]*?)```$/);
-        const code = document.createElement("pre");
-        const inline = document.createElement("code");
-        inline.textContent = match ? match[2] : part.slice(3, -3);
-        code.append(inline);
-        container.append(code);
-      } else if (part) {
-        const paragraph = document.createElement("p");
-        paragraph.style.whiteSpace = "pre-wrap";
-        paragraph.textContent = part;
-        container.append(paragraph);
-      }
-    }
+    container.innerHTML = markdown(String(value || ""));
   }
 
   updateMessageText(id, value) {
-    const node = this.elements.messages.querySelector(
-      `[data-message-id="${CSS.escape(id)}"]`
-    );
+    const node = this.elements.messages.querySelector(`[data-message-id="${CSS.escape(id)}"]`);
+    if (!node) return;
+    const stick = this.nearBottom();
+    this.renderText(node, value);
+    if (stick) this.scrollToBottom();
+  }
 
-    if (node) this.renderText(node, value);
-    this.scrollToBottom();
+  nearBottom() {
+    const area = this.elements.chatArea;
+    return area.scrollHeight - area.scrollTop - area.clientHeight < 120;
   }
 
   scrollToBottom() {
     requestAnimationFrame(() => {
-      this.elements.chatArea.scrollTop =
-        this.elements.chatArea.scrollHeight;
+      this.elements.chatArea.scrollTop = this.elements.chatArea.scrollHeight;
     });
   }
 
   setBusy(busy) {
-    this.elements.sendButton.disabled = busy;
-    this.elements.sendButton.classList.toggle("busy", busy);
-    this.elements.sendButton.textContent = busy ? "…" : "↑";
-    this.elements.messageInput.disabled = busy;
+    document.body.classList.toggle("busy", busy);
+    this.elements.sendButton.innerHTML = busy ? STOP : SEND;
+    this.elements.sendButton.setAttribute("aria-label", busy ? "Stop" : "Send message");
   }
 
   toast(message) {

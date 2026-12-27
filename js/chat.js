@@ -1,5 +1,3 @@
-import { Storage } from "./storage.js";
-
 export class ChatManager {
   constructor(storage, onChange = () => {}) {
     this.storage = storage;
@@ -32,6 +30,8 @@ export class ChatManager {
   }
 
   newConversation() {
+    const empty = this.conversations.find(c => !c.messages.length);
+    if (empty) { this.activeId = empty.id; this.save(); return empty; }
     const conversation = this.storage.createConversation();
     this.conversations.unshift(conversation);
     this.activeId = conversation.id;
@@ -69,15 +69,25 @@ export class ChatManager {
   }
 
   updateMessage(id, content) {
-    const conversation = this.activeConversation;
-    if (!conversation) return;
+    // Search every chat, so a reply survives switching chats.
+    for (const conversation of this.conversations) {
+      const message = conversation.messages.find(m => m.id === id);
+      if (!message) continue;
+      message.content = content;
+      conversation.updatedAt = Date.now();
+      this.save();
+      return;
+    }
+  }
 
-    const message = conversation.messages.find(item => item.id === id);
-    if (!message) return;
-
-    message.content = content;
-    conversation.updatedAt = Date.now();
+  importJSON(text) {
+    const list = JSON.parse(text).conversations;
+    if (!Array.isArray(list)) throw new Error("Not an O5 export");
+    const have = new Set(this.conversations.map(c => c.id));
+    const fresh = list.filter(c => c?.id && !have.has(c.id) && Array.isArray(c.messages) && c.messages.every(m => typeof m.content === "string"));
+    this.conversations.push(...fresh);
     this.save();
+    return fresh.length;
   }
 
   deleteConversation(id) {

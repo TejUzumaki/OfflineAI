@@ -1,5 +1,5 @@
 import { Storage } from "./storage.js";
-import { ModelManager, MODEL_ID, MODEL_NAME } from "./model-manager.js";
+import { ModelManager, MODELS } from "./model-manager.js";
 import { ChatManager } from "./chat.js";
 import { UI } from "./ui.js";
 
@@ -9,7 +9,7 @@ const modelManager = new ModelManager(progress => {
   ui.setProgress(progress);
 
   if (progress.state === "ready") {
-    Storage.setInstalledModel(MODEL_ID);
+    Storage.setInstalledModel(modelManager.key);
     updateModelDialog();
   }
 });
@@ -20,34 +20,13 @@ let busy = false;
 let pendingPrompt = "";
 
 function updateModelDialog() {
-  ui.elements.modalTitle.textContent = modelManager.isReady
-    ? "Your model is ready."
-    : "Give O5 its intelligence.";
-
-  ui.elements.modalDescription.textContent = modelManager.isReady
-    ? "The model has loaded successfully. It is cached in browser storage and can be reused on future visits."
-    : "Install a compatible language model on this device. The download progress will appear below. Subsequent visits can reuse the cached model.";
-
-  ui.elements.installButton.textContent = modelManager.isReady
-    ? "Model installed"
-    : modelManager.isLoading
-      ? "Installing..."
-      : "Install model";
-
-  ui.elements.installButton.disabled =
-    modelManager.isReady || modelManager.isLoading;
-
-  ui.elements.retryButton.hidden =
-    modelManager.isReady || modelManager.isLoading;
-
-  if (modelManager.isReady) {
-    ui.elements.progressFill.style.width = "100%";
-    ui.elements.progressPercent.textContent = "100%";
-    ui.elements.progressMessage.textContent =
-      "Model ready. You can start chatting.";
-    ui.elements.progressDetail.textContent = MODEL_NAME;
-    ui.elements.modalError.hidden = true;
-  }
+  const e = ui.elements, ready = modelManager.isReady, loading = modelManager.isLoading;
+  e.modalTitle.textContent = ready ? "Your model is ready." : "Choose a model.";
+  e.modalDescription.textContent = "It downloads once, then runs on this device. Sizes are GPU memory. You can close this while it loads.";
+  e.installButton.textContent = ready ? "Model installed" : loading ? "Installing..." : "Install model";
+  e.installButton.disabled = ready || loading;
+  e.retryButton.hidden = modelManager.state !== "error";
+  ui.$("modelSelect").disabled = ui.$("removeButton").disabled = loading || busy;
 }
 
 function render() {
@@ -88,17 +67,12 @@ async function installModel() {
 
   try {
     await modelManager.load();
-
     ui.toast("Model installed and ready.");
-
-    if (pendingPrompt.trim()) {
-      const prompt = pendingPrompt;
-      pendingPrompt = "";
-      ui.closeModal();
-      await sendMessage(prompt);
-    } else {
-      ui.closeModal();
-    }
+    ui.closeModal();
+    updateModelDialog();
+    const input = ui.elements.messageInput;
+    if (pendingPrompt && input.value.trim() === pendingPrompt) submit();
+    pendingPrompt = "";
   } catch (error) {
     console.error("O5 model initialization failed:", error);
 
@@ -111,77 +85,55 @@ async function installModel() {
   }
 }
 
-async function sendMessage(rawText) {
-  const text = String(rawText || "").trim();
-  if (!text || busy) return;
+function submit() {
+  if (busy) return modelManager.stop();
+  const input = ui.elements.messageInput, text = input.value.trim();
+  if (!text) return;
+  if (modelManager.isLoading) return ui.toast("The model is still loading.");
+  if (!modelManager.isReady) return openModelSetup(text);
+  input.value = "";
+  ui.resizeInput();
+  chat.addMessage("user", text);
+  reply();
+}
 
-  if (!modelManager.isReady) {
-    openModelSetup(text);
-    return;
-  }
-
+async function reply() {
   busy = true;
   ui.setBusy(true);
-
+  const answer = chat.addMessage("assistant", "");
+  const history = [];
+  let size = 0;
+  const past = chat.messages.filter(m => m.content && !m.error);
+  for (let i = past.length - 1; i >= 0; i--) {
+    size += past[i].content.length;
+    if (history.length && size > 6000) break;
+    history.unshift({ role: past[i].role, content: past[i].content });
+  }
+  while (history[0]?.role === "assistant") history.shift();
   try {
-    chat.addMessage("user", text);
-    const assistantMessage = chat.addMessage("assistant", "");
-
-    let fullResponse = "";
-    let receivedAnyToken = false;
-
-    render();
-
-    const messagesForModel = chat.messages
-      .filter(message => message.content.trim().length > 0)
-      .slice(-20)
-      .map(message => ({
-        role: message.role,
-        content: message.content
-      }));
-
-    // The empty assistant placeholder is not sent to the model.
-    const answer = await modelManager.generate(
-      messagesForModel.filter(message =>
-        message.content.trim().length > 0
-      ),
-      (_token, completeText) => {
-        receivedAnyToken = true;
-        fullResponse = completeText;
-        ui.updateMessageText(assistantMessage.id, fullResponse);
-      }
-    );
-
-    fullResponse = answer || fullResponse;
-
-    if (!receivedAnyToken && !fullResponse) {
-      fullResponse = "The model returned an empty response. Please try again.";
-    }
-
-    chat.updateMessage(assistantMessage.id, fullResponse);
-    render();
+    const text = await modelManager.generate(history, partial => {
+      answer.content = partial;
+      ui.updateMessageText(answer.id, partial);
+    });
+    chat.updateMessage(answer.id, text || "(No response)");
   } catch (error) {
-    console.error("O5 generation failed:", error);
-
-    const message =
-      `Generation failed: ${error?.message || String(error)}\n\n` +
-      "Your model may still be installed. Try sending the message again.";
-
-    const last = chat.messages[chat.messages.length - 1];
-
-    if (last?.role === "assistant" && !last.content.trim()) {
-      chat.updateMessage(last.id, message);
-    } else {
-      chat.addMessage("assistant", message);
-    }
-
-    render();
-    ui.toast("Could not generate a response.");
+    console.error(error);
+    answer.error = true;
+    chat.updateMessage(answer.id, answer.content || `Generation failed: ${error.message || error}`);
   } finally {
     busy = false;
     ui.setBusy(false);
-    ui.elements.messageInput.focus();
+    render();
   }
+}
+
+function regenerate() {
+  if (busy) return;
+  if (!modelManager.isReady) return openModelSetup();
+  if (chat.messages.at(-1)?.role !== "assistant") return;
+  chat.messages.pop();
+  chat.save();
+  reply();
 }
 
 function newConversation() {
@@ -229,13 +181,12 @@ function bindEvents() {
   });
 
   ui.$("closeModalButton").addEventListener("click", () => {
-    if (!modelManager.isLoading) ui.closeModal();
+    ui.closeModal();
   });
 
   ui.$("modelModal").addEventListener("click", event => {
     if (
-      event.target === ui.$("modelModal") &&
-      !modelManager.isLoading
+      event.target === ui.$("modelModal")
     ) {
       ui.closeModal();
     }
@@ -250,37 +201,67 @@ function bindEvents() {
     ui.elements.sidebar.classList.toggle("open");
   });
 
-  ui.elements.sendButton.addEventListener("click", () => {
-    const text = ui.elements.messageInput.value;
-    ui.elements.messageInput.value = "";
-    ui.resizeInput();
-    sendMessage(text);
+  const input = ui.elements.messageInput;
+  ui.elements.sendButton.addEventListener("click", submit);
+  input.addEventListener("input", () => ui.resizeInput());
+  input.addEventListener("keydown", event => {
+    // On touch keyboards Enter makes a new line.
+    if (event.key !== "Enter" || event.shiftKey || event.isComposing || matchMedia("(pointer: coarse)").matches) return;
+    event.preventDefault();
+    if (!busy) submit();
   });
+  document.querySelectorAll("[data-prompt]").forEach(button =>
+    button.addEventListener("click", () => {
+      input.value = button.dataset.prompt;
+      submit();
+    }));
 
-  ui.elements.messageInput.addEventListener("input", () => {
-    ui.resizeInput();
-  });
-
-  ui.elements.messageInput.addEventListener("keydown", event => {
-    if (event.key === "Enter" && !event.shiftKey) {
-      event.preventDefault();
-
-      const text = ui.elements.messageInput.value;
-      ui.elements.messageInput.value = "";
-      ui.resizeInput();
-
-      sendMessage(text);
+  ui.elements.messages.addEventListener("click", event => {
+    const button = event.target.closest("[data-act]");
+    if (button?.dataset.act === "regen") regenerate();
+    if (button?.dataset.act === "copy") {
+      navigator.clipboard.writeText(button.nextElementSibling.textContent)
+        .then(() => ui.toast("Code copied."), () => ui.toast("Could not copy."));
     }
   });
 
-  document.querySelectorAll("[data-prompt]").forEach(button => {
-    button.addEventListener("click", () => {
-      sendMessage(button.dataset.prompt);
-    });
+  const select = ui.$("modelSelect");
+  for (const [key, model] of Object.entries(MODELS)) select.add(new Option(model.name, key));
+  select.value = modelManager.key;
+  select.addEventListener("change", async () => {
+    await modelManager.unload();
+    modelManager.key = select.value;
+    ui.clearError();
+    updateModelDialog();
+  });
+  ui.$("removeButton").addEventListener("click", async () => {
+    try {
+      await modelManager.remove();
+      Storage.clearInstalledModel();
+      ui.toast("Model deleted.");
+    } catch (error) {
+      ui.showError(error);
+    }
+    updateModelDialog();
+  });
+
+  ui.$("importButton").addEventListener("click", () => ui.$("importFile").click());
+  ui.$("importFile").addEventListener("change", async event => {
+    const file = event.target.files[0];
+    event.target.value = "";
+    if (!file || busy) return;
+    try {
+      ui.toast(`Imported ${chat.importJSON(await file.text())} chats.`);
+    } catch {
+      ui.toast("That file is not an O5 export.");
+    }
+  });
+  document.querySelector(".main-panel").addEventListener("click", event => {
+    if (!event.target.closest("#menuButton")) ui.elements.sidebar.classList.remove("open");
   });
 
   document.addEventListener("keydown", event => {
-    if (event.key === "Escape" && !modelManager.isLoading) {
+    if (event.key === "Escape") {
       ui.closeModal();
       ui.elements.sidebar.classList.remove("open");
     }
@@ -293,35 +274,17 @@ function bindEvents() {
 }
 
 async function restoreModel() {
-  const previouslyInstalled = Storage.getInstalledModel();
-
-  if (previouslyInstalled === MODEL_ID) {
-    // Reloading an installed model uses WebLLM's persistent cache.
-    // If browser storage was cleared, WebLLM will download the files again.
-    ui.elements.progressMessage.textContent =
-      "Restoring your previously installed model from browser storage...";
-    ui.showModal();
-
-    try {
-      await modelManager.load();
-      ui.closeModal();
-      ui.toast("Your saved model is ready.");
-    } catch (error) {
-      console.warn("Saved model restoration failed:", error);
-
-      ui.showModal();
-      ui.showError(error);
-      ui.elements.progressMessage.textContent =
-        "The previous model could not be restored. Retry to initialize it again.";
-      ui.elements.retryButton.hidden = false;
-    }
-  } else {
-    ui.setProgress({
-      progress: 0,
-      text: "No model installed yet. Install one to begin chatting.",
-      state: "idle"
-    });
+  const saved = Storage.getInstalledModel();
+  if (!MODELS[saved]) return ui.setProgress({ text: "Choose a model and install it.", state: "idle" });
+  modelManager.key = ui.$("modelSelect").value = saved;
+  try {
+    await modelManager.load();
+    ui.toast("Your model is ready.");
+  } catch (error) {
+    ui.showError(error);
+    ui.toast("Could not restore the model.");
   }
+  updateModelDialog();
 }
 
 async function initializeApp() {
@@ -355,7 +318,6 @@ initializeApp().catch(error => {
 });
 
 console.info("O5 modular application initialized.", {
-  model: MODEL_ID,
   engine: "WebLLM",
   cacheBackend: "IndexedDB"
 });
